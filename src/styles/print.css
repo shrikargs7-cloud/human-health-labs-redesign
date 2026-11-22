@@ -1,0 +1,59 @@
+.printable-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .printable-sheet,
+  .printable-sheet * {
+    visibility: visible !important;
+  }
+
+  .printable-sheet {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #145a32;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #d2ddd5;
+    padding: 8px 10px;
+    text-align: left;
+  }
+
+  .print-table th {
+    background-color: #ecf4ed !important;
+    font-weight: 700;
+  }
+}

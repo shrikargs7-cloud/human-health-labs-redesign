@@ -1,0 +1,56 @@
+:root {
+  /* Color Palette — Botanical Clinical Precision */
+  --bg-canvas: #f7f9f6;
+  --bg-surface: #ffffff;
+  --bg-tint: #ecf4ed;
+  --bg-tint-strong: #dcece0;
+
+  --brand-primary: #145a32;
+  --brand-deep: #0b351e;
+  --brand-accent: #1f7a46;
+  --brand-soft-ink: #0f4727;
+
+  --accent-warm: #b8732a;
+  --accent-warm-bg: #fdf5eb;
+  --accent-warm-border: #f0d7b8;
+
+  --ink-primary: #122119;
+  --ink-secondary: #475b50;
+  --ink-muted: #6a7d72;
+
+  --border-subtle: #dce5de;
+  --border-strong: #bfd0c4;
+
+  --whatsapp: #25d366;
+  --whatsapp-dark: #199e4b;
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --success: #145a32;
+  --success-bg: #ecf4ed;
+
+  /* Typography */
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing & Layout */
+  --container-max: 1240px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-xs: 0 2px 8px rgba(18, 33, 25, 0.04);
+  --shadow-sm: 0 6px 20px rgba(18, 33, 25, 0.06);
+  --shadow-md: 0 14px 36px rgba(11, 53, 30, 0.1);
+  --shadow-lg: 0 24px 56px rgba(11, 53, 30, 0.18);
+
+  /* Z-index layers */
+  --z-sticky: 90;
+  --z-dropdown: 120;
+  --z-fab: 200;
+  --z-backdrop: 1000;
+  --z-modal: 1010;
+}
