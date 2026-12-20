@@ -13,7 +13,7 @@ export interface FamilyMember {
 
 export interface CartItemInput {
   id: string;
-  type: 'package' | 'test';
+  type: 'package' | 'test' | 'scan';
   name: string;
   price: number;
   mrp: number;
@@ -43,6 +43,8 @@ export interface ConfirmedBooking {
   membersSummary: Array<{ memberName: string; relation: string; items: string[] }>;
   subtotal: number;
   familyDiscount: number;
+  couponCode?: string;
+  couponDiscount?: number;
   onlineDiscount: number;
   collectionFee: number;
   grandTotal: number;

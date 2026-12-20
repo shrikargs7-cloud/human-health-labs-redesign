@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, FileText, Upload, X } from 'lucide-react';
+import { submitPrescriptionApi } from '../services/api';
 
 interface PrescriptionModalProps {
   isOpen: boolean;
@@ -13,6 +14,8 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({ isOpen, on
   const [pincode, setPincode] = useState('560038');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [rxId, setRxId] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -26,7 +29,7 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({ isOpen, on
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
       setError('Please select a prescription image or PDF file.');
@@ -41,7 +44,22 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({ isOpen, on
       return;
     }
     setError('');
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('name', name.trim());
+      form.append('phone', phone.trim());
+      form.append('pincode', pincode.trim());
+      form.append('notes', notes.trim());
+      const res = await submitPrescriptionApi(form);
+      setRxId(res.prescription.id);
+    } catch {
+      setRxId('');
+    } finally {
+      setSubmitting(false);
+      setSubmitted(true);
+    }
   };
 
   return (
@@ -80,7 +98,7 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({ isOpen, on
             <div className="alert-box alert-success">
               <CheckCircle2 size={22} style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                <strong>Prescription Received ({file?.name})</strong>
+                <strong>Prescription Received {rxId ? `(${rxId})` : `(${file?.name})`}</strong>
                 <p style={{ marginTop: '6px' }}>
                   Thank you, {name}. Our clinical team is matching every prescribed test and will
                   call <strong>{phone}</strong> within 10 minutes with an upfront itemized quote and
@@ -197,8 +215,8 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({ isOpen, on
               )}
 
               <div className="form-field full">
-                <button type="submit" className="btn btn-primary btn-block btn-lg">
-                  Submit Prescription for Quote
+                <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={submitting}>
+                  {submitting ? 'Uploading Prescription...' : 'Submit Prescription for Quote'}
                 </button>
               </div>
             </form>

@@ -11,6 +11,8 @@ import {
   MessageCircle,
   Plus,
   Printer,
+  Stethoscope,
+  Tag,
   Trash2,
   UserPlus,
   Users,
@@ -21,10 +23,19 @@ import { DIAGNOSTIC_TESTS, HEALTH_PACKAGES } from '../data/catalog';
 import { BENGALURU_HUBS, BengaluruHub, NO_EXTRA_PRICK_ADDONS } from '../data/clinicalExtras';
 import { buildWhatsAppUrl, checkBengaluruPincode, SITE_CONFIG } from '../data/siteConfig';
 import { ConfirmedBooking, FamilyRelation, useCart } from '../context/CartContext';
+import {
+  createLiveBooking,
+  createPaymentOrder,
+  fetchLiveSlots,
+  LiveSlotItem,
+  subscribePublicEvents,
+  validateCouponApi,
+} from '../services/api';
 
 interface CartBookingDrawerProps {
   isOpen: boolean;
   initialServiceMode?: { serviceType: 'home' | 'lab'; hub?: BengaluruHub } | null;
+  initialReferralCode?: string;
   onClose: () => void;
   onTrackBooking: (bookingId: string) => void;
   onPrintInvoice: (booking: ConfirmedBooking) => void;
@@ -62,6 +73,7 @@ function getNextDays(count: number) {
 export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
   isOpen,
   initialServiceMode,
+  initialReferralCode,
   onClose,
   onTrackBooking,
   onPrintInvoice,
@@ -84,7 +96,6 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
     distinctMemberCount,
     subtotalAfterFamilyDiscount,
     collectionFee,
-    computeOnlineDiscount,
     anyFastingRequired,
     amountForFreeCollection,
     recordConfirmedBooking,
@@ -102,9 +113,24 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
   const [address, setAddress] = useState('');
   const [selectedDate, setSelectedDate] = useState(dateOptions[1].label);
   const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0].label);
+  const [liveSlots, setLiveSlots] = useState<LiveSlotItem[] | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [persistedLive, setPersistedLive] = useState(false);
   const [formError, setFormError] = useState('');
   const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
   const [sixMonthReminder, setSixMonthReminder] = useState(true);
+
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountType: 'flat' | 'percent';
+    discountValue: number;
+    minOrder: number;
+    discount: number;
+  } | null>(null);
+  const [couponError, setCouponError] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [referralCode, setReferralCode] = useState(initialReferralCode || '');
 
   const [showAddMember, setShowAddMember] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
@@ -113,21 +139,43 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
   const pincodeCheck = useMemo(() => checkBengaluruPincode(pincode), [pincode]);
   const selectedHub = BENGALURU_HUBS.find((h) => h.id === selectedHubId) || BENGALURU_HUBS[0];
 
-  const onlineDiscount = computeOnlineDiscount(paymentMode);
-  const effectiveCollectionFee = serviceType === 'lab' ? 0 : collectionFee;
+  const hasScanItem = useMemo(() => items.some((i) => i.type === 'scan'), [items]);
+
+  const effectiveCouponDiscount =
+    appliedCoupon && subtotalAfterFamilyDiscount >= appliedCoupon.minOrder
+      ? appliedCoupon.discountType === 'flat'
+        ? Math.min(subtotalAfterFamilyDiscount, Math.round(appliedCoupon.discountValue))
+        : Math.round((subtotalAfterFamilyDiscount * appliedCoupon.discountValue) / 100)
+      : 0;
+  const subtotalAfterCoupon = Math.max(0, subtotalAfterFamilyDiscount - effectiveCouponDiscount);
+  const onlineDiscount =
+    paymentMode === 'online' ? Math.round(subtotalAfterCoupon * 0.05) : 0;
+  const effectiveCollectionFee = serviceType === 'lab' || hasScanItem ? 0 : collectionFee;
   const finalPayable = Math.max(
     0,
-    subtotalAfterFamilyDiscount - onlineDiscount + effectiveCollectionFee
+    subtotalAfterCoupon - onlineDiscount + effectiveCollectionFee
   );
 
   useEffect(() => {
+    if (initialReferralCode) {
+      setReferralCode(initialReferralCode.toUpperCase());
+    }
+  }, [initialReferralCode]);
+
+  useEffect(() => {
+    if (hasScanItem && serviceType !== 'lab') {
+      setServiceType('lab');
+    }
+  }, [hasScanItem, serviceType]);
+
+  useEffect(() => {
     if (initialServiceMode) {
-      setServiceType(initialServiceMode.serviceType);
+      setServiceType(hasScanItem ? 'lab' : initialServiceMode.serviceType);
       if (initialServiceMode.hub) {
         setSelectedHubId(initialServiceMode.hub.id);
       }
     }
-  }, [initialServiceMode]);
+  }, [initialServiceMode, hasScanItem]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -144,6 +192,39 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
     }
   }, [isOpen, items.length, step]);
 
+  const selectedDateKey =
+    dateOptions.find((d) => d.label === selectedDate)?.key || dateOptions[1].key;
+
+  useEffect(() => {
+    if (!isOpen || step !== 'schedule') return;
+    let active = true;
+    fetchLiveSlots({
+      dateKey: selectedDateKey,
+      serviceType,
+      pincode,
+      hubId: selectedHubId,
+    })
+      .then((res) => {
+        if (active) setLiveSlots(res.slots);
+      })
+      .catch(() => {
+        if (active) setLiveSlots(null);
+      });
+
+    const unsub = subscribePublicEvents({
+      onSlotUpdated: (payload) => {
+        if (payload.dateKey === selectedDateKey) {
+          setLiveSlots(payload.slots);
+        }
+      },
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isOpen, step, selectedDateKey, serviceType, pincode, selectedHubId]);
+
   if (!isOpen) return null;
 
   const quickSuggestions = [DIAGNOSTIC_TESTS[0], DIAGNOSTIC_TESTS[4], HEALTH_PACKAGES[0]];
@@ -159,7 +240,30 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
     setShowAddMember(false);
   };
 
-  const handleConfirmBooking = (e: React.FormEvent) => {
+  const handleApplyCoupon = async (overrideCode?: string) => {
+    const code = (overrideCode ?? couponInput).trim().toUpperCase();
+    if (!code) {
+      setCouponError('Enter a promo code to apply.');
+      return;
+    }
+    setCouponError('');
+    setCouponLoading(true);
+    try {
+      const res = await validateCouponApi(code, subtotalAfterFamilyDiscount);
+      setAppliedCoupon({
+        ...res.coupon,
+        discount: res.discount,
+      });
+      setCouponInput(res.coupon.code);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError((err as Error).message || 'Invalid coupon code.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) {
       setFormError('Please enter patient / primary contact full name.');
@@ -182,8 +286,7 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
     }
 
     setFormError('');
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
-    const bookingId = `HHL-2026-${randomCode}`;
+    setSubmitting(true);
 
     const groupedByMember = members
       .map((m) => ({
@@ -193,37 +296,148 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
       }))
       .filter((g) => g.items.length > 0);
 
-    const booking: ConfirmedBooking = {
-      bookingId,
-      patientName: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim() || SITE_CONFIG.email,
-      serviceType,
-      hubName: serviceType === 'lab' ? selectedHub.name : undefined,
-      pincode: serviceType === 'home' ? pincode : selectedHub.pincode,
-      address:
-        serviceType === 'home'
-          ? `${address.trim()}, Bengaluru ${pincode}`
-          : selectedHub.address,
-      dateLabel: selectedDate,
-      timeSlot: selectedSlot,
-      items: [...items],
-      membersSummary: groupedByMember,
-      subtotal,
-      familyDiscount,
-      onlineDiscount,
-      collectionFee: effectiveCollectionFee,
-      grandTotal: finalPayable,
-      paymentMode,
-      anyFastingRequired,
-      sixMonthReminder: true,
-    };
+    const payloadItems = items.map((item) => {
+      const m = members.find((mem) => mem.id === item.memberId);
+      return {
+        id: item.id,
+        memberId: item.memberId,
+        memberName: m?.name || 'Self',
+        memberRelation: m?.relation || 'Self',
+        name: item.name,
+      };
+    });
 
-    recordConfirmedBooking(booking);
-    setConfirmed(booking);
-    setSixMonthReminder(true);
-    clearCart();
-    setStep('confirmed');
+    const activeCouponCode =
+      appliedCoupon && effectiveCouponDiscount > 0 ? appliedCoupon.code : undefined;
+    const effectiveServiceType: 'home' | 'lab' = hasScanItem ? 'lab' : serviceType;
+
+    try {
+      let paymentRef = '';
+      if (paymentMode === 'online') {
+        const payOrder = await createPaymentOrder({
+          serviceType: effectiveServiceType,
+          paymentMode,
+          couponCode: activeCouponCode,
+          items: payloadItems,
+        });
+        paymentRef = payOrder.orderId;
+      }
+
+      const liveRes = await createLiveBooking({
+        patientName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        serviceType: effectiveServiceType,
+        hubId: effectiveServiceType === 'lab' ? selectedHubId : undefined,
+        pincode: effectiveServiceType === 'home' ? pincode : selectedHub.pincode,
+        address: effectiveServiceType === 'home' ? address.trim() : selectedHub.address,
+        dateKey: selectedDateKey,
+        dateLabel: selectedDate,
+        timeSlot: selectedSlot,
+        paymentMode,
+        paymentRef,
+        couponCode: activeCouponCode,
+        referralCode: referralCode.trim().toUpperCase() || undefined,
+        sixMonthReminder: true,
+        items: payloadItems,
+      });
+
+      const srv = liveRes.booking;
+      const booking: ConfirmedBooking = {
+        bookingId: srv.bookingId,
+        patientName: srv.patientName,
+        phone: srv.phone,
+        email: srv.email,
+        serviceType: srv.serviceType,
+        hubName: srv.hubName,
+        pincode: srv.pincode,
+        address: srv.address,
+        dateLabel: srv.dateLabel,
+        timeSlot: srv.timeSlot,
+        items: [...items],
+        membersSummary: srv.membersSummary,
+        subtotal: srv.subtotal,
+        familyDiscount: srv.familyDiscount,
+        couponCode: srv.couponCode || undefined,
+        couponDiscount: srv.couponDiscount || 0,
+        onlineDiscount: srv.onlineDiscount,
+        collectionFee: srv.collectionFee,
+        grandTotal: srv.grandTotal,
+        paymentMode: srv.paymentMode,
+        anyFastingRequired: srv.anyFastingRequired,
+        sixMonthReminder: srv.sixMonthReminder,
+      };
+
+      setLiveSlots(liveRes.slots);
+      setPersistedLive(true);
+      recordConfirmedBooking(booking);
+      setConfirmed(booking);
+      setSixMonthReminder(true);
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCouponError('');
+      clearCart();
+      setStep('confirmed');
+    } catch (err) {
+      const message = (err as Error).message || '';
+      const isApiValidationOrConflict =
+        message.includes('slot') ||
+        message.includes('address') ||
+        message.includes('mobile') ||
+        message.includes('Unknown') ||
+        message.includes('Coupon') ||
+        message.includes('coupon');
+
+      if (isApiValidationOrConflict) {
+        setFormError(message);
+        setSubmitting(false);
+        return;
+      }
+
+      // Static fallback (e.g., GitHub Pages without Node API server)
+      const randomCode = Math.floor(1000 + Math.random() * 9000);
+      const bookingId = `HHL-2026-${randomCode}`;
+
+      const booking: ConfirmedBooking = {
+        bookingId,
+        patientName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim() || SITE_CONFIG.email,
+        serviceType: effectiveServiceType,
+        hubName: effectiveServiceType === 'lab' ? selectedHub.name : undefined,
+        pincode: effectiveServiceType === 'home' ? pincode : selectedHub.pincode,
+        address:
+          effectiveServiceType === 'home'
+            ? `${address.trim()}, Bengaluru ${pincode}`
+            : selectedHub.address,
+        dateLabel: selectedDate,
+        timeSlot: selectedSlot,
+        items: [...items],
+        membersSummary: groupedByMember,
+        subtotal,
+        familyDiscount,
+        couponCode: activeCouponCode,
+        couponDiscount: effectiveCouponDiscount,
+        onlineDiscount,
+        collectionFee: effectiveCollectionFee,
+        grandTotal: finalPayable,
+        paymentMode,
+        anyFastingRequired,
+        sixMonthReminder: true,
+      };
+
+      setPersistedLive(false);
+      recordConfirmedBooking(booking);
+      setConfirmed(booking);
+      setSixMonthReminder(true);
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCouponError('');
+      clearCart();
+      setStep('confirmed');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -412,7 +626,15 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {amountForFreeCollection > 0 ? (
+                  {hasScanItem ? (
+                    <div className="alert-box alert-warm">
+                      <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <div>
+                        <strong>Centre Visit Scan Included:</strong> Imaging &amp; radiology scans
+                        are performed at our Bengaluru diagnostic centres (₹0 collection fee).
+                      </div>
+                    </div>
+                  ) : amountForFreeCollection > 0 ? (
                     <div className="alert-box alert-warm">
                       <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
                       <div>
@@ -580,6 +802,7 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
               <div className="segmented-toggle" role="group" aria-label="Service type">
                 <button
                   type="button"
+                  disabled={hasScanItem}
                   className={`segment-btn ${serviceType === 'home' ? 'active' : ''}`}
                   onClick={() => setServiceType('home')}
                 >
@@ -595,6 +818,17 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                   Visit Lab Center
                 </button>
               </div>
+
+              {hasScanItem && (
+                <div className="alert-box alert-warm" style={{ marginBottom: '14px' }}>
+                  <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <strong>Centre Visit Required:</strong> Your cart includes an imaging/radiology
+                    scan. We&apos;ve switched your booking to <strong>Visit Lab Center</strong> (₹0
+                    collection fee).
+                  </div>
+                </div>
+              )}
 
               <div className="form-grid">
                 <div className="form-field">
@@ -719,24 +953,132 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                 </div>
 
                 <div className="form-field full">
-                  <span className="form-label">Select Preferred Time Window</span>
+                  <span className="form-label">
+                    Select Preferred Time Window{' '}
+                    {liveSlots && (
+                      <span className="pill pill-green" style={{ fontSize: '10.5px', padding: '2px 7px', marginLeft: '6px' }}>
+                        ● Real-Time Slots
+                      </span>
+                    )}
+                  </span>
                   <div className="slots-grid">
-                    {TIME_SLOTS.map((slot) => (
-                      <button
-                        key={slot.id}
-                        type="button"
-                        className={`slot-pill ${selectedSlot === slot.label ? 'active' : ''}`}
-                        onClick={() => setSelectedSlot(slot.label)}
-                      >
-                        <div>{slot.label}</div>
-                        {slot.fastingTag && (
-                          <div style={{ fontSize: '10.5px', color: 'var(--brand-primary)', marginTop: '2px' }}>
-                            Best for fasting
+                    {TIME_SLOTS.map((slot) => {
+                      const liveMeta = liveSlots?.find((s) => s.label === slot.label);
+                      const isFull = liveMeta?.status === 'full';
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          disabled={isFull}
+                          className={`slot-pill ${selectedSlot === slot.label ? 'active' : ''}`}
+                          onClick={() => setSelectedSlot(slot.label)}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <span>{slot.label}</span>
+                            {liveMeta && (
+                              <span
+                                className="mono"
+                                style={{
+                                  fontSize: '10.5px',
+                                  color: isFull ? 'var(--danger)' : 'var(--brand-primary)',
+                                }}
+                              >
+                                {isFull ? 'FULL' : `${liveMeta.remaining} left`}
+                              </span>
+                            )}
                           </div>
-                        )}
+                          {slot.fastingTag && (
+                            <div style={{ fontSize: '10.5px', color: 'var(--brand-primary)', marginTop: '2px' }}>
+                              Best for fasting
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="form-field full">
+                  <label htmlFor="bk-coupon" className="form-label">
+                    <Tag size={13} style={{ display: 'inline', marginRight: '5px', verticalAlign: '-2px' }} />
+                    Promo Coupon Code (Optional)
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      id="bk-coupon"
+                      type="text"
+                      className="form-input mono"
+                      style={{ flex: 1, textTransform: 'uppercase' }}
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Enter HHL100 or HEALTH10"
+                    />
+                    {appliedCoupon ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setAppliedCoupon(null);
+                          setCouponInput('');
+                          setCouponError('');
+                        }}
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={couponLoading}
+                        onClick={() => void handleApplyCoupon()}
+                      >
+                        {couponLoading ? 'Checking...' : 'Apply'}
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px', alignItems: 'center' }}>
+                    <span style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>Try:</span>
+                    {['HHL100', 'HEALTH10'].map((hint) => (
+                      <button
+                        key={hint}
+                        type="button"
+                        className="pill pill-neutral"
+                        style={{ fontSize: '11px', padding: '2px 8px', cursor: 'pointer', border: '1px solid var(--border-subtle)' }}
+                        onClick={() => void handleApplyCoupon(hint)}
+                      >
+                        {hint}
                       </button>
                     ))}
                   </div>
+                  {appliedCoupon && effectiveCouponDiscount > 0 && (
+                    <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 600, marginTop: '4px', display: 'block' }}>
+                      Coupon {appliedCoupon.code} applied — you save ₹{effectiveCouponDiscount.toLocaleString('en-IN')}!
+                    </span>
+                  )}
+                  {couponError && (
+                    <span className="form-error">{couponError}</span>
+                  )}
+                </div>
+
+                <div className="form-field full">
+                  <label htmlFor="bk-ref" className="form-label">
+                    <Stethoscope size={13} style={{ display: 'inline', marginRight: '5px', verticalAlign: '-2px' }} />
+                    Doctor Referral Code (Optional)
+                  </label>
+                  <input
+                    id="bk-ref"
+                    type="text"
+                    className="form-input mono"
+                    style={{ textTransform: 'uppercase' }}
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                    placeholder="E.g., DOC-SHARMA"
+                  />
+                  {referralCode && (
+                    <span style={{ fontSize: '11.5px', color: 'var(--ink-muted)', marginTop: '3px', display: 'block' }}>
+                      Your report will also be shared with the referring clinic.
+                    </span>
+                  )}
                 </div>
 
                 <div className="form-field full">
@@ -777,7 +1119,12 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                 <div>
                   <div style={{ fontSize: '16px', fontWeight: 700 }}>Sample Pickup Scheduled!</div>
                   <div className="mono" style={{ fontSize: '13px', marginTop: '4px' }}>
-                    Booking ID: <strong>{confirmed.bookingId}</strong>
+                    Booking ID: <strong>{confirmed.bookingId}</strong>{' '}
+                    {persistedLive && (
+                      <span className="pill pill-green" style={{ fontSize: '10.5px', padding: '2px 7px', marginLeft: '6px' }}>
+                        Saved to Live Database
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -814,6 +1161,12 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                     <strong>{m.memberName}:</strong> {m.items.join(', ')}
                   </div>
                 ))}
+                {confirmed.couponDiscount && confirmed.couponDiscount > 0 ? (
+                  <div style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>
+                    <strong>Promo Applied ({confirmed.couponCode}):</strong> - ₹
+                    {confirmed.couponDiscount.toLocaleString('en-IN')}
+                  </div>
+                ) : null}
                 <div className="mono" style={{ fontWeight: 700, color: 'var(--brand-deep)', paddingTop: '6px' }}>
                   Total Payable: ₹{confirmed.grandTotal.toLocaleString('en-IN')}
                 </div>
@@ -902,6 +1255,12 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
                 <span className="mono">- ₹{familyDiscount.toLocaleString('en-IN')}</span>
               </div>
             )}
+            {effectiveCouponDiscount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: 'var(--brand-primary)', fontWeight: 600, marginBottom: '3px' }}>
+                <span>Promo Coupon ({appliedCoupon?.code})</span>
+                <span className="mono">- ₹{effectiveCouponDiscount.toLocaleString('en-IN')}</span>
+              </div>
+            )}
             {step === 'schedule' && onlineDiscount > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: 'var(--brand-primary)', fontWeight: 600, marginBottom: '3px' }}>
                 <span>Online UPI/Card Instant Off (5%)</span>
@@ -921,32 +1280,40 @@ export const CartBookingDrawer: React.FC<CartBookingDrawerProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', marginBottom: '12px' }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: '15px' }}>Total Payable</div>
-                {totalSavings > 0 && (
+                {totalSavings + effectiveCouponDiscount > 0 && (
                   <div style={{ fontSize: '11.5px', color: 'var(--brand-primary)', fontWeight: 600 }}>
-                    You save ₹{(totalSavings + (step === 'schedule' ? onlineDiscount : 0)).toLocaleString('en-IN')}
+                    You save ₹{(totalSavings + effectiveCouponDiscount + (step === 'schedule' ? onlineDiscount : 0)).toLocaleString('en-IN')}
                   </div>
                 )}
               </div>
               <div className="mono" style={{ fontSize: '20px', fontWeight: 700, color: 'var(--brand-deep)' }}>
-                ₹{(step === 'schedule' ? finalPayable : subtotalAfterFamilyDiscount + collectionFee).toLocaleString('en-IN')}
+                ₹{(step === 'schedule' ? finalPayable : subtotalAfterCoupon + effectiveCollectionFee).toLocaleString('en-IN')}
               </div>
             </div>
 
             {step === 'cart' ? (
               <button
+                key="btn-to-schedule"
                 type="button"
                 className="btn btn-primary btn-block btn-lg"
-                onClick={() => setStep('schedule')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setStep('schedule');
+                }}
               >
                 Continue to Slot &amp; Payment →
               </button>
             ) : (
               <button
+                key="btn-confirm-booking"
                 type="submit"
                 form="booking-checkout-form"
                 className="btn btn-primary btn-block btn-lg"
+                disabled={submitting}
               >
-                Confirm Booking (₹{finalPayable.toLocaleString('en-IN')})
+                {submitting
+                  ? 'Confirming Real-Time Slot...'
+                  : `Confirm Booking (₹${finalPayable.toLocaleString('en-IN')})`}
               </button>
             )}
           </div>

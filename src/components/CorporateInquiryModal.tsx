@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Building2, CheckCircle2, Users, X } from 'lucide-react';
+import { submitCorporateInquiryApi } from '../services/api';
 
 interface CorporateInquiryModalProps {
   isOpen: boolean;
@@ -39,7 +40,7 @@ export const CorporateInquiryModal: React.FC<CorporateInquiryModalProps> = ({
 
   const selectedTier = HEADCOUNT_OPTIONS.find((h) => h.label === headcount);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgName.trim() || !contactName.trim()) {
       setError('Please enter organization/society name and coordinator name.');
@@ -50,7 +51,19 @@ export const CorporateInquiryModal: React.FC<CorporateInquiryModalProps> = ({
       return;
     }
     setError('');
-    setProposalId(`HHL-CAMP-${Math.floor(1000 + Math.random() * 9000)}`);
+    try {
+      const res = await submitCorporateInquiryApi({
+        orgType,
+        orgName: orgName.trim(),
+        contactName: contactName.trim(),
+        phone: phone.trim(),
+        locality: locality.trim(),
+        headcount,
+      });
+      setProposalId(res.proposalId);
+    } catch {
+      setProposalId(`HHL-CAMP-${Math.floor(1000 + Math.random() * 9000)}`);
+    }
   };
 
   return (

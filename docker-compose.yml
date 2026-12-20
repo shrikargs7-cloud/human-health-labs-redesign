@@ -1,0 +1,21 @@
+services:
+  hhl-app:
+    build: .
+    container_name: human-health-labs
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DB_PATH: /app/server/data/hhl.db
+      UPLOADS_DIR: /app/server/uploads
+    volumes:
+      - hhl_data:/app/server/data
+      - hhl_uploads:/app/server/uploads
+
+volumes:
+  hhl_data:
+  hhl_uploads:

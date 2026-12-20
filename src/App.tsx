@@ -8,6 +8,7 @@ import { Hero } from './components/Hero';
 import { HealthConcernsStrip } from './components/HealthConcernsStrip';
 import { PackagesSection } from './components/PackagesSection';
 import { CatalogExplorer } from './components/CatalogExplorer';
+import { ScansSection } from './components/ScansSection';
 import { PrescriptionBanner } from './components/PrescriptionBanner';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { QualityAndStatsBand } from './components/QualityAndStatsBand';
@@ -29,9 +30,31 @@ import { PolicyModal } from './components/PolicyModal';
 import { FloatingActions } from './components/FloatingActions';
 import { AiAssistantWidget } from './components/AiAssistantWidget';
 import { PrintablePayload, PrintableSheet } from './components/PrintableSheet';
+import { AdminDashboard } from './components/AdminDashboard';
+import { PhlebotomistPortal } from './components/PhlebotomistPortal';
+import { DoctorPortal } from './components/DoctorPortal';
 import { AiActionLink } from './utils/careAiEngine';
 
+type AppRoute = 'patient' | 'admin' | 'phlebo' | 'doctor';
+
+function detectRouteFromLocation(): AppRoute {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const hash = window.location.hash;
+  if (path.endsWith('/admin') || hash === '#admin') return 'admin';
+  if (path.endsWith('/phlebo') || hash === '#phlebo') return 'phlebo';
+  if (path.endsWith('/doctor') || hash === '#doctor') return 'doctor';
+  return 'patient';
+}
+
 const AppContent: React.FC = () => {
+  const [route, setRoute] = useState<AppRoute>(() => detectRouteFromLocation());
+  const [referralCode, setReferralCode] = useState<string>(() => {
+    try {
+      return (new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
+    } catch {
+      return '';
+    }
+  });
   const [activeCategory, setActiveCategory] = useState<TestCategory | 'All'>('All');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [selectedPackage, setSelectedPackage] = useState<HealthPackage | null>(null);
@@ -71,9 +94,49 @@ const AppContent: React.FC = () => {
     Boolean(policyType);
 
   useEffect(() => {
+    const syncRoute = () => setRoute(detectRouteFromLocation());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    const refParam = new URLSearchParams(window.location.search).get('ref');
+    if (refParam && refParam.trim()) {
+      setReferralCode(refParam.trim().toUpperCase());
+    }
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
     document.body.classList.toggle('modal-open', anyModalOpen);
     return () => document.body.classList.remove('modal-open');
   }, [anyModalOpen]);
+
+  const navigatePortal = (target: AppRoute) => {
+    if (target === 'patient') {
+      if (window.location.hash === '#admin' || window.location.hash === '#phlebo' || window.location.hash === '#doctor') {
+        window.location.hash = '';
+      } else {
+        window.history.pushState({}, '', '/');
+      }
+    } else if (window.location.hostname.includes('github.io')) {
+      window.location.hash = target;
+    } else {
+      window.history.pushState({}, '', `/${target}`);
+    }
+    setRoute(target);
+    window.scrollTo({ top: 0 });
+  };
+
+  if (route === 'admin') {
+    return <AdminDashboard onBackToSite={() => navigatePortal('patient')} />;
+  }
+  if (route === 'phlebo') {
+    return <PhlebotomistPortal onBackToSite={() => navigatePortal('patient')} />;
+  }
+  if (route === 'doctor') {
+    return <DoctorPortal onBackToSite={() => navigatePortal('patient')} />;
+  }
 
   const scrollToCatalog = () => {
     const el = document.getElementById('catalog');
@@ -178,6 +241,13 @@ const AppContent: React.FC = () => {
           onChangeSearchQuery={setCatalogSearch}
         />
 
+        <ScansSection
+          onBookCentreVisit={() => {
+            setCartServicePreset({ serviceType: 'lab' });
+            setIsCartOpen(true);
+          }}
+        />
+
         <PrescriptionBanner onOpenPrescription={() => setIsRxOpen(true)} />
 
         <HowItWorksSection />
@@ -212,6 +282,9 @@ const AppContent: React.FC = () => {
         onOpenQuiz={() => setIsQuizOpen(true)}
         onOpenAccreditation={() => setIsAccreditationOpen(true)}
         onOpenCorporate={() => setIsCorporateOpen(true)}
+        onOpenAdmin={() => navigatePortal('admin')}
+        onOpenPhlebo={() => navigatePortal('phlebo')}
+        onOpenDoctor={() => navigatePortal('doctor')}
       />
 
       <PackageDetailModal
@@ -247,6 +320,7 @@ const AppContent: React.FC = () => {
       <CartBookingDrawer
         isOpen={isCartOpen}
         initialServiceMode={cartServicePreset}
+        initialReferralCode={referralCode}
         onClose={() => setIsCartOpen(false)}
         onTrackBooking={handleTrackSpecificBooking}
         onPrintInvoice={handlePrintInvoice}

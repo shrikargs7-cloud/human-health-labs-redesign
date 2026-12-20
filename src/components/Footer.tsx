@@ -11,6 +11,9 @@ interface FooterProps {
   onOpenQuiz: () => void;
   onOpenAccreditation: () => void;
   onOpenCorporate: () => void;
+  onOpenAdmin: () => void;
+  onOpenPhlebo: () => void;
+  onOpenDoctor: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -22,6 +25,9 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenQuiz,
   onOpenAccreditation,
   onOpenCorporate,
+  onOpenAdmin,
+  onOpenPhlebo,
+  onOpenDoctor,
 }) => {
   return (
     <footer className="site-footer">
@@ -86,6 +92,15 @@ export const Footer: React.FC<FooterProps> = ({
               </button>
               <button type="button" className="footer-link" onClick={onOpenCart}>
                 Book Family Home Collection
+              </button>
+              <button type="button" className="footer-link" onClick={onOpenAdmin} style={{ color: '#8be0ad', fontWeight: 600 }}>
+                Lab Staff Portal (/admin)
+              </button>
+              <button type="button" className="footer-link" onClick={onOpenPhlebo} style={{ color: '#8be0ad', fontWeight: 600 }}>
+                Phlebotomist App (/phlebo)
+              </button>
+              <button type="button" className="footer-link" onClick={onOpenDoctor} style={{ color: '#8be0ad', fontWeight: 600 }}>
+                Doctor Portal (/doctor)
               </button>
             </div>
           </div>

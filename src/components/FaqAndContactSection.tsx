@@ -13,6 +13,7 @@ import {
 import { FAQS } from '../data/catalog';
 import { SITE_CONFIG } from '../data/siteConfig';
 import { useLanguage } from '../context/LanguageContext';
+import { submitCallbackApi } from '../services/api';
 
 export const FaqAndContactSection: React.FC = () => {
   const { t } = useLanguage();
@@ -21,9 +22,10 @@ export const FaqAndContactSection: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedPhone = phone.replace(/\D/g, '');
     if (!name.trim()) {
@@ -35,7 +37,15 @@ export const FaqAndContactSection: React.FC = () => {
       return;
     }
     setError('');
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      await submitCallbackApi({ name: name.trim(), phone: phone.trim(), message: message.trim() });
+    } catch {
+      // Static fallback when offline / GitHub Pages
+    } finally {
+      setSubmitting(false);
+      setSubmitted(true);
+    }
   };
 
   return (
@@ -175,9 +185,9 @@ export const FaqAndContactSection: React.FC = () => {
                 )}
 
                 <div className="form-field full">
-                  <button type="submit" className="btn btn-primary btn-block">
+                  <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
                     <Send size={15} />
-                    <span>Request a Callback</span>
+                    <span>{submitting ? 'Sending...' : 'Request a Callback'}</span>
                   </button>
                 </div>
               </form>

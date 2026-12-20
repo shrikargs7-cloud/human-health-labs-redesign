@@ -2474,3 +2474,189 @@
     bottom: 72px;
   }
 }
+
+
+/* ==========================================================================
+   ADMIN PORTAL & LIVE SLOT BADGES
+   ========================================================================== */
+.admin-login-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 80% 10%, rgba(20, 90, 50, 0.08), transparent 45%),
+    var(--bg-canvas);
+}
+
+.admin-login-card {
+  width: 100%;
+  max-width: 460px;
+  background-color: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  padding: 28px;
+  box-shadow: var(--shadow-lg);
+}
+
+.admin-shell {
+  min-height: 100vh;
+  background-color: var(--bg-canvas);
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.admin-kpi-card {
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
+}
+
+.admin-kpi-val {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.admin-order-card {
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.slot-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background-color: #f3f5f3;
+}
+
+@media (max-width: 900px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .admin-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   PORTAL DEMO CREDENTIALS & MOBILE-FIRST PHLEBOTOMIST APP
+   ========================================================================== */
+.demo-creds-box {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-tint);
+  border: 1px dashed var(--border-strong);
+  font-size: 12.5px;
+  color: var(--brand-deep);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.phlebo-shell {
+  min-height: 100vh;
+  background-color: var(--bg-canvas);
+  padding-bottom: 40px;
+}
+
+.phlebo-container {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 18px 16px 32px;
+}
+
+.phlebo-cash-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.phlebo-cash-tile {
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-xs);
+}
+
+.phlebo-cash-tile span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.phlebo-cash-tile strong {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.phlebo-card {
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+.phlebo-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.phlebo-actions-grid .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.phlebo-cash-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 480px) {
+  .phlebo-cash-tile strong {
+    font-size: 15.5px;
+  }
+
+  .phlebo-cash-grid {
+    gap: 7px;
+  }
+
+  .phlebo-cash-tile {
+    padding: 10px 8px;
+  }
+}

@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   FileSearch,
   Printer,
   Search,
@@ -12,7 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { DEMO_REPORTS, DemoReportRecord } from '../data/catalog';
 import { SMART_REPORT_DETAILS, SmartBiomarker } from '../data/clinicalExtras';
+import {
+  fetchLiveBookingStatus,
+  ServerBookingRecord,
+  submitConsultationApi,
+  subscribePublicEvents,
+} from '../services/api';
 import { PrintablePayload } from './PrintableSheet';
 
 interface ReportTrackerModalProps {
@@ -67,6 +75,8 @@ export const ReportTrackerModal: React.FC<ReportTrackerModalProps> = ({
   const { sessionBookings } = useCart();
   const [queryId, setQueryId] = useState(initialBookingId || 'HHL-2026-4821');
   const [searchedId, setSearchedId] = useState(initialBookingId || 'HHL-2026-4821');
+  const [liveBooking, setLiveBooking] = useState<ServerBookingRecord | null>(null);
+  const [phoneLast4, setPhoneLast4] = useState('');
   const [consultOpen, setConsultOpen] = useState(false);
   const [consultSlot, setConsultSlot] = useState(CONSULT_SLOTS[0]);
   const [consultConfirmed, setConsultConfirmed] = useState(false);
@@ -89,10 +99,60 @@ export const ReportTrackerModal: React.FC<ReportTrackerModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  const normalizedKey = searchedId.trim().toUpperCase();
+
+  useEffect(() => {
+    if (!isOpen || !normalizedKey) return;
+    if (DEMO_REPORTS[normalizedKey]) {
+      setLiveBooking(null);
+      return;
+    }
+    let active = true;
+    fetchLiveBookingStatus(normalizedKey)
+      .then((res) => {
+        if (active) setLiveBooking(res.booking);
+      })
+      .catch(() => {
+        if (active) setLiveBooking(null);
+      });
+
+    const unsub = subscribePublicEvents({
+      onBookingStatusUpdated: (payload) => {
+        if (payload.bookingId === normalizedKey) {
+          setLiveBooking(payload.booking);
+        }
+      },
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isOpen, normalizedKey]);
+
   if (!isOpen) return null;
 
-  const normalizedKey = searchedId.trim().toUpperCase();
-  const record = sessionBookings[normalizedKey];
+  const liveAsDemo: DemoReportRecord | undefined = liveBooking
+    ? {
+        bookingId: liveBooking.bookingId,
+        patientName: liveBooking.patientName,
+        bookedDate: `${liveBooking.dateLabel}, ${liveBooking.timeSlot}`,
+        locality:
+          liveBooking.serviceType === 'home'
+            ? `Home Collection (${liveBooking.pincode})`
+            : liveBooking.hubName,
+        items: liveBooking.items.map((i) => i.name),
+        status:
+          liveBooking.status === 'Report Ready'
+            ? 'Report Ready'
+            : liveBooking.status === 'Lab Processing'
+              ? 'Lab Processing'
+              : 'Sample Collected',
+        steps: liveBooking.steps,
+      }
+    : undefined;
+
+  const record = liveAsDemo || sessionBookings[normalizedKey];
   const smartDetail = SMART_REPORT_DETAILS[normalizedKey];
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -200,7 +260,7 @@ export const ReportTrackerModal: React.FC<ReportTrackerModalProps> = ({
                 </div>
                 <span className={`pill ${record.status === 'Report Ready' ? 'pill-green' : 'pill-warm'}`}>
                   {record.status === 'Report Ready' ? <ShieldCheck size={13} /> : <Clock size={13} />}
-                  {record.status}
+                  {liveBooking ? liveBooking.status : record.status}
                 </span>
               </div>
 
@@ -224,6 +284,52 @@ export const ReportTrackerModal: React.FC<ReportTrackerModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {liveBooking?.hasReportPdf && (
+                <div
+                  style={{
+                    marginTop: '16px',
+                    padding: '14px',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid var(--brand-primary)',
+                    borderRadius: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--brand-deep)' }}>
+                      Signed Diagnostic Report PDF Ready
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                      Enter last 4 digits of registered phone ({liveBooking.phone}) to download
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      className="form-input mono"
+                      style={{ width: '90px', padding: '7px 10px' }}
+                      placeholder="Last 4"
+                      value={phoneLast4}
+                      onChange={(e) => setPhoneLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    />
+                    <a
+                      href={`/api/bookings/${encodeURIComponent(liveBooking.bookingId)}/report-pdf?phoneLast4=${encodeURIComponent(phoneLast4)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary btn-sm"
+                    >
+                      <Download size={14} />
+                      <span>Download PDF</span>
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {smartDetail && (
                 <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
@@ -388,7 +494,18 @@ export const ReportTrackerModal: React.FC<ReportTrackerModalProps> = ({
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              onClick={() => setConsultConfirmed(true)}
+                              onClick={async () => {
+                                try {
+                                  await submitConsultationApi(
+                                    record.bookingId,
+                                    record.patientName,
+                                    consultSlot
+                                  );
+                                } catch {
+                                  // Static fallback
+                                }
+                                setConsultConfirmed(true);
+                              }}
                             >
                               Confirm Free Call
                             </button>

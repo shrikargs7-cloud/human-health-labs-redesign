@@ -78,6 +78,12 @@ export const PrintableSheet: React.FC<PrintableSheetProps> = ({ payload }) => {
                   <td>- ₹{payload.booking.familyDiscount.toLocaleString('en-IN')}</td>
                 </tr>
               )}
+              {payload.booking.couponDiscount && payload.booking.couponDiscount > 0 ? (
+                <tr>
+                  <td colSpan={2}>Promo Coupon ({payload.booking.couponCode || 'Applied'})</td>
+                  <td>- ₹{payload.booking.couponDiscount.toLocaleString('en-IN')}</td>
+                </tr>
+              ) : null}
               {payload.booking.onlineDiscount > 0 && (
                 <tr>
                   <td colSpan={2}>Online Prepaid Discount (5%)</td>

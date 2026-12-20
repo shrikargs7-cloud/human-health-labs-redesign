@@ -2,10 +2,20 @@
 node_modules/
 dist/
 dist-ssr/
+dist-server/
 *.local
+
+# Environment, local database & private uploads
+.env
+.env.*
+!.env.example
+server/data/
+server/uploads/
 
 # Editor & OS files
 .DS_Store
 .vscode/
 .idea/
 *.log
+*.docx
+tsconfig.tsbuildinfo
